@@ -290,4 +290,45 @@ router.get('/debt-summary', async (req, res) => {
   }
 });
 
+router.get('/pivot-data', async (req, res) => {
+  try {
+    const pivotData = await OrderDetail.findAll({
+      attributes: [
+        [col('Order.orderDate'), 'orderDate'],
+        [col('Order.status'), 'orderStatus'],
+        [col('Order.Customer.customerName'), 'customerName'],
+        [col('Order.Customer.city'), 'customerCity'],
+        [col('Order.Customer.country'), 'customerCountry'],
+        [col('Product.productName'), 'productName'],
+        [col('Product.productLine'), 'productLine'],
+        'quantityOrdered',
+        'priceEach',
+        [literal('quantityOrdered * priceEach'), 'totalAmount']
+      ],
+      include: [{
+        model: Order,
+        attributes: [],
+        include: [{
+          model: Customer,
+          attributes: []
+        }]
+      }, {
+        model: Product,
+        attributes: []
+      }],
+      where: {
+        [Op.and]: [
+          literal('Order.status != "Cancelled"'),
+          literal('Order.orderDate IS NOT NULL')
+        ]
+      },
+      raw: true
+    });
+    res.json(pivotData);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Lỗi khi lấy dữ liệu pivot' });
+  }
+});
+
 module.exports = router;

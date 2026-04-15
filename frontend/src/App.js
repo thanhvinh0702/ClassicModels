@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import {
   Chart as ChartJS,
@@ -9,13 +9,14 @@ import {
   Search, ShoppingCart, Users, Package, TrendingUp, 
   AlertCircle, Trophy, Globe, LayoutDashboard, ChevronRight 
 } from 'lucide-react';
+import { useTable, useGroupBy, useExpanded, useSortBy } from 'react-table';
 
 ChartJS.register(...registerables);
 
 const API_BASE = "http://localhost:3000/api";
 
 function App() {
-  // Tabs: 'overview', 'inventory', 'customers'
+  // Tabs: 'overview', 'inventory', 'customers', 'debt', 'pivot'
   const [activeTab, setActiveTab] = useState('overview');
   
   // States cho dữ liệu
@@ -32,17 +33,20 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [debtData, setDebtData] = useState({ debtors: [], overdue: [], summary: {} });
+  const [pivotData, setPivotData] = useState([]);
+  const [pivotState, setPivotState] = useState({});
 
   // 1. Fetch toàn bộ báo cáo & thống kê
   const fetchAllStats = async () => {
     try {
-      const [revRes, statusRes, quickRes, alertsRes, vipsRes, officeRes] = await Promise.all([
+      const [revRes, statusRes, quickRes, alertsRes, vipsRes, officeRes, pivotRes] = await Promise.all([
         axios.get(`${API_BASE}/reports/revenue`),
         axios.get(`${API_BASE}/reports/order-status`),
         axios.get(`${API_BASE}/reports/quick-stats`),
         axios.get(`${API_BASE}/reports/inventory-alerts`),
         axios.get(`${API_BASE}/reports/top-customers`),
-        axios.get(`${API_BASE}/reports/sales-by-office`)
+        axios.get(`${API_BASE}/reports/sales-by-office`),
+        axios.get(`${API_BASE}/reports/pivot-data`)
       ]);
       const [debtorsRes, overdueRes, debtSumRes] = await Promise.all([
             axios.get(`${API_BASE}/reports/top-debtors`),
@@ -73,6 +77,8 @@ function App() {
             overdue: overdueRes.data,
             summary: debtSumRes.data
         });
+
+      setPivotData(pivotRes.data);
 
     } catch (err) {
       console.error("Lỗi tải thống kê:", err);
@@ -117,6 +123,7 @@ function App() {
           <SideItem active={activeTab === 'inventory'} onClick={() => setActiveTab('inventory')} icon={<AlertCircle size={20}/>} label="Kho & Sản phẩm" />
           <SideItem active={activeTab === 'customers'} onClick={() => setActiveTab('customers')} icon={<Trophy size={20}/>} label="Khách hàng VIP" />
           <SideItem active={activeTab === 'debt'} onClick={() => setActiveTab('debt')} icon={<TrendingUp size={20}/>} label="Tài chính & Nợ" />
+          <SideItem active={activeTab === 'pivot'} onClick={() => setActiveTab('pivot')} icon={<Package size={20}/>} label="Pivot Table" />
         </nav>
       </aside>
 
@@ -294,6 +301,21 @@ function App() {
             </div>
         </div>
         )}
+
+        {/* TAB 5: PIVOT TABLE */}
+        {activeTab === 'pivot' && (
+          <div className="space-y-6 animate-in fade-in">
+            <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+              <h3 className="font-bold mb-6 text-slate-800">Pivot Table - Phân tích dữ liệu</h3>
+              <p className="text-slate-500 text-sm mb-4">Bảng dữ liệu chi tiết đơn hàng. Có thể nhóm và sắp xếp theo các trường.</p>
+              {pivotData.length > 0 ? (
+                <PivotTable data={pivotData} />
+              ) : (
+                <LoadingSpinner />
+              )}
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
@@ -325,6 +347,76 @@ function LoadingSpinner() {
   return (
     <div className="flex justify-center items-center py-20">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+    </div>
+  );
+}
+
+function PivotTable({ data }) {
+  const columns = useMemo(() => [
+    { Header: 'Ngày đặt', accessor: 'orderDate' },
+    { Header: 'Trạng thái', accessor: 'orderStatus' },
+    { Header: 'Khách hàng', accessor: 'customerName' },
+    { Header: 'Thành phố', accessor: 'customerCity' },
+    { Header: 'Quốc gia', accessor: 'customerCountry' },
+    { Header: 'Sản phẩm', accessor: 'productName' },
+    { Header: 'Dòng sản phẩm', accessor: 'productLine' },
+    { Header: 'Số lượng', accessor: 'quantityOrdered' },
+    { Header: 'Giá', accessor: 'priceEach' },
+    { Header: 'Tổng tiền', accessor: 'totalAmount' }
+  ], []);
+
+  const {
+    getTableProps,
+    getTableBodyProps,
+    headerGroups,
+    rows,
+    prepareRow,
+  } = useTable(
+    {
+      columns,
+      data,
+    },
+    useGroupBy,
+    useSortBy,
+    useExpanded
+  );
+
+  return (
+    <div className="overflow-x-auto">
+      <table {...getTableProps()} className="w-full text-left">
+        <thead className="bg-slate-50/50">
+          {headerGroups.map(headerGroup => (
+            <tr {...headerGroup.getHeaderGroupProps()}>
+              {headerGroup.headers.map(column => (
+                <th {...column.getHeaderProps(column.getSortByToggleProps())} className="px-6 py-4 text-slate-400 text-xs uppercase font-bold">
+                  {column.render('Header')}
+                  <span>
+                    {column.isSorted
+                      ? column.isSortedDesc
+                        ? ' 🔽'
+                        : ' 🔼'
+                      : ''}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody {...getTableBodyProps()} className="divide-y divide-slate-100">
+          {rows.map(row => {
+            prepareRow(row);
+            return (
+              <tr {...row.getRowProps()} className="hover:bg-slate-50/50 transition-colors">
+                {row.cells.map(cell => (
+                  <td {...cell.getCellProps()} className="px-6 py-4 text-sm">
+                    {cell.render('Cell')}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
